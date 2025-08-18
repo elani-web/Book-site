@@ -11,6 +11,11 @@ const db = new Pool({
   port: process.env.PG_PORT,
 });
 
+db.on('error', (err) => {
+  console.error('Database connection error:', err);
+  process.exit(1);
+});
+
 const queries = [
   {
     query: `
@@ -94,6 +99,9 @@ const queries = [
 
 async function runMigrations() {
   try {
+    await db.query('SELECT 1'); // test the connection
+    console.log('Database connection successful!');
+
     for (const { query, message } of queries) {
       console.log(message);
       await db.query(query);

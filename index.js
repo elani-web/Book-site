@@ -31,13 +31,21 @@ const db = new Pool({
 db.on('connect', () => {
   console.log('Connected to PostgreSQL database');
 });
+
 db.on('error', (err) => {
   console.error('Database connection error:', err);
-})
+});
+
+db.query('SELECT 1')
+  .then((result) => {
+    console.log('Database connection test successful');
+  })
+  .catch((err) => {
+    console.error('Database connection test failed:', err);
+  });
 
 const PgSession = pgSession(session);
 
-// Session configuration
 // Session configuration
 app.use(
   session({
