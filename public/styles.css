@@ -17,6 +17,30 @@ body {
   min-height: 100vh;
 }
 
+.navbar {
+  background-color: #4b2430;
+  padding: 15px 35px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15);
+}
+
+.navbar-brand {
+  font-family: Georgia, serif;
+  font-size: 25px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.nav-link {
+  color: #f8eee5 !important;
+  font-size: 16px;
+  margin-left: 18px;
+  transition: color 0.3s ease;
+}
+
+.nav-link:hover {
+  color: #d9b99b !important;
+}
+
 @media only screen and (max-width: 768px) {
   #book-list .book-item:nth-child(n+6) {
     display: none;
