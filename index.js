@@ -58,7 +58,7 @@ app.use(
     resave: false,
     saveUninitialized: false,
     cookie: {
-      secure: true,
+      secure: false,
       sameSite: 'Lax',
     },
   })
@@ -69,6 +69,7 @@ db.on('error', (err) => {
 });
 
 app.use(bodyParser.urlencoded({ extended: true }));
+app.use(express.json());
 app.use(express.static("public"));
 app.use(passport.initialize());
 app.use(passport.session());
@@ -118,6 +119,7 @@ app.get("/book/:book_id", async (req, res) => {
       book: bookData,
       author: authorName,
       reviews: reviewResult.rows,
+      currentUser: req.user
     });
   } catch (error) {
     console.error(`Error fetching book with ID ${bookId}:`, error);
@@ -126,30 +128,54 @@ app.get("/book/:book_id", async (req, res) => {
 });
 
 app.post("/bookstore/review", async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.redirect("/login");
+  }
+
   const { book_id, thoughts, rating } = req.body;
-  const bookIdWithoutWorks = book_id.replace('/works/', '');
-  const user_id = req.body.user_id || 0;
+  const bookId = book_id.replace("/works/", "");
+
   try {
-    const result = await db.query(
-      "INSERT INTO reviews (book_id, review_text, rating, user_id) VALUES ($1, $2, $3, $4)",
-      [bookIdWithoutWorks, thoughts, rating, user_id]
+    await db.query(
+      `INSERT INTO reviews (book_id, review_text, rating, user_id)
+       VALUES ($1, $2, $3, $4)`,
+      [bookId, thoughts, rating, req.user.id]
     );
-    res.redirect("/bookstore");
+
+    res.redirect(`/book/${bookId}`);
   } catch (err) {
-    console.log(err);
+    console.error(err);
     res.status(500).send("Error creating review");
   }
 });
 
 app.patch('/reviews/:reviewId', async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.status(401).json({ message: "Please log in first." });
+  }
+
   const reviewId = req.params.reviewId;
   const newReviewText = req.body.review_text;
+
   try {
-    await db.query('UPDATE reviews SET review_text = $1 WHERE id = $2', [newReviewText, reviewId]);
-    res.send('Review updated successfully');
+    const result = await db.query(
+      `UPDATE reviews
+       SET review_text = $1
+       WHERE id = $2 AND user_id = $3`,
+      [newReviewText, reviewId, req.user.id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        message: "Review not found or you don't have permission to edit it."
+      });
+    }
+
+    res.json({ message: "Review updated successfully" });
+
   } catch (error) {
     console.error(error);
-    res.status(500).send('Error updating review');
+    res.status(500).json({ message: "Error updating review" });
   }
 });
 
@@ -163,14 +189,33 @@ app.get("/logout", (req, res) => {
 });
 
 app.get('/reviews/:reviewId/edit', async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.redirect("/login");
+  }
+
   const reviewId = req.params.reviewId;
+
   try {
-    const reviewResult = await db.query("SELECT * FROM reviews WHERE id = $1", [reviewId]);
+    const reviewResult = await db.query(
+      "SELECT * FROM reviews WHERE id = $1 AND user_id = $2",
+      [reviewId, req.user.id]
+    );
+
+    if (reviewResult.rows.length === 0) {
+      return res.status(404).send("Review not found or access denied.");
+    }
+
     const review = reviewResult.rows[0];
     const bookId = review.book_id;
-    const response = await axios.get(`https://openlibrary.org/works/${bookId}.json`);
+
+    const response = await axios.get(
+      `https://openlibrary.org/works/${bookId}.json`
+    );
+
     const book = response.data;
+
     res.render('edit-review', { review, book });
+
   } catch (error) {
     console.error(error);
     res.status(500).send('Error fetching review');
@@ -251,16 +296,29 @@ app.post("/bookstore/review", async (req, res) => {
 });
 
 app.post("/reviews/:reviewId/edit", async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.redirect("/login");
+  }
+
   const reviewId = req.params.reviewId;
   const { thoughts, rating } = req.body;
+
   try {
     const result = await db.query(
-      "UPDATE reviews SET review_text = $1, rating = $2 WHERE id = $3",
-      [thoughts, rating, reviewId]
+      `UPDATE reviews
+       SET review_text = $1, rating = $2
+       WHERE id = $3 AND user_id = $4`,
+      [thoughts, rating, reviewId, req.user.id]
     );
-    res.redirect(`/book/${req.query.bookId}`);
+
+    if (result.rowCount === 0) {
+      return res.status(404).send("Review not found or access denied.");
+    }
+
+    res.redirect(`/book/${req.body.book_id}`);
+
   } catch (err) {
-    console.log(err);
+    console.error(err);
     res.status(500).send("Error updating review");
   }
 });
