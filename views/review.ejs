@@ -21,6 +21,41 @@
   <input type="hidden" name="rating" id="rating" value="0">
   <button style="padding: 10px 20px; font-size: 18px; border: none; border-radius: 10px; background-color: #4CAF50; color: #fff; cursor: pointer;">Submit Review</button>
 </form>
+
+<div class="reading-shelf-box">
+  <div class="shelf-heading">
+    <h3><%= shelfStatus ? 'Your Reading Shelf' : 'Make Room for This Book' %></h3>
+    <p>Keep track of where you are with this story.</p>
+  </div>
+
+  <form action="/reading-shelf" method="POST">
+    <input type="hidden" name="book_id" value="<%= book.key %>">
+
+    <div class="shelf-options">
+      <label>
+        <input type="radio" name="status" value="want_to_read"
+          <%= shelfStatus === 'want_to_read' || !shelfStatus ? 'checked' : '' %>>
+        <span>Want to Read</span>
+      </label>
+
+      <label>
+        <input type="radio" name="status" value="currently_reading"
+          <%= shelfStatus === 'currently_reading' ? 'checked' : '' %>>
+        <span>Currently Reading</span>
+      </label>
+
+      <label>
+        <input type="radio" name="status" value="read"
+          <%= shelfStatus === 'read' ? 'checked' : '' %>>
+        <span>Read</span>
+      </label>
+    </div>
+
+    <button type="submit" class="shelf-save-btn">
+      <%= shelfStatus ? 'Update My Shelf' : 'Add to My Library' %>
+    </button>
+  </form>
+</div>
 <% } %>
 <% if (reviews.length) { %>
 <div style="width: 70%; margin: 40px auto; text-align: center;margin-bottom: 80px;">

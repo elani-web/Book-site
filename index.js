@@ -87,22 +87,45 @@ app.get("/register", (req, res) => {
   res.render("register.ejs");
 });
 
-app.get("/bookstore", (req, res) => {
-  const query = req.query.q || 'fiction';
-  axios.get(`http://openlibrary.org/search.json?q=${query}`)
-    .then(response => {
-      const books = response.data.docs.slice(0, 8);
-      res.render("bookstore", { books });
-    })
-    .catch(error => {
-      console.error('Error:', error.message);
-      res.status(500).render("error", { message: "Failed to fetch books" });
-    });
+
+app.get("/bookstore", async (req, res) => {
+  const isDefault = !req.query.q;
+  const query = req.query.q || "fiction";
+
+  try {
+    const response = await axios.get(
+      `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=${isDefault ? 40 : 8}`,
+      { timeout: 15000 }
+    );
+
+    let books = response.data.docs;
+
+    if (isDefault) {
+      books = [...books];
+
+      for (let i = books.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [books[i], books[j]] = [books[j], books[i]];
+      }
+    }
+
+    books = books.slice(0, 8);
+
+    res.render("bookstore", { books });
+
+  } catch (error) {
+    console.error("Open Library error:", error.message);
+
+    res.status(503).send(
+      "Book discovery is temporarily unavailable. Please try again shortly."
+    );
+  }
 });
 
+
 app.get("/book/:book_id", async (req, res) => {
-   const bookId = req.params.book_id;
-    try {
+  const bookId = req.params.book_id;
+  try {
     const response = await axios.get(`https://openlibrary.org/works/${bookId}.json`);
     const bookData = response.data;
    // Fetch author data
@@ -114,13 +137,22 @@ app.get("/book/:book_id", async (req, res) => {
       "SELECT * FROM reviews WHERE book_id = $1 ORDER BY created_at DESC",
       [bookId]
     );
+    let shelfResult = null;
+
+    if (req.isAuthenticated()) {
+  shelfResult = await db.query(
+    "SELECT status FROM reading_shelf WHERE user_id = $1 AND book_id = $2",
+    [req.user.id, bookId]
+  );
+}
    // Render the review template with the book data, author name, and reviews
-    res.render("review", {
-      book: bookData,
-      author: authorName,
-      reviews: reviewResult.rows,
-      currentUser: req.user
-    });
+   res.render("review", {
+     book: bookData,
+     author: authorName,
+     reviews: reviewResult.rows,
+     currentUser: req.user,
+     shelfStatus: shelfResult ? shelfResult.rows[0]?.status : null
+});
   } catch (error) {
     console.error(`Error fetching book with ID ${bookId}:`, error);
     res.status(500).send('Error fetching book');
@@ -240,13 +272,16 @@ app.get("/search", async (req, res) => {
 
 app.post(
   "/login",
+  (req, res, next) => {
+    console.log("POST /login reached!");
+    next();
+  },
   passport.authenticate("local", {
-    successRedirect: "/bookstore",
+    successRedirect: "/library",
     failureRedirect: "/login",
     failureFlash: true,
   })
 );
-
 app.post("/register", async (req, res) => {
   const email = req.body.username;
   const password = req.body.password;
@@ -320,6 +355,76 @@ app.post("/reviews/:reviewId/edit", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).send("Error updating review");
+  }
+});
+
+app.post("/reading-shelf", async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.redirect("/login");
+  }
+
+  const { book_id, status } = req.body;
+
+  const bookId = book_id.replace("/works/", "");
+
+  try {
+    await db.query(
+      `INSERT INTO reading_shelf (user_id, book_id, status)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, book_id)
+       DO UPDATE SET status = EXCLUDED.status`,
+      [req.user.id, bookId, status]
+    );
+
+    res.redirect(`/book/${bookId}`);
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).send("Error saving book to reading shelf");
+  }
+});
+
+app.get("/library", async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.redirect("/login");
+  }
+
+  try {
+    const result = await db.query(
+      `SELECT * FROM reading_shelf
+       WHERE user_id = $1
+       ORDER BY created_at DESC`,
+      [req.user.id]
+    );
+
+    const books = await Promise.all(
+      result.rows.map(async (item) => {
+        try {
+          const response = await axios.get(
+            `https://openlibrary.org/works/${item.book_id}.json`
+          );
+
+          return {
+            ...item,
+            title: response.data.title,
+            cover: response.data.covers?.[0]
+          };
+        } catch (error) {
+          console.error("Error fetching book:", error);
+          return {
+            ...item,
+            title: "Book information unavailable",
+            cover: null
+          };
+        }
+      })
+    );
+
+    res.render("library", { books });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).send("Error loading your library");
   }
 });
 

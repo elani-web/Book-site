@@ -1,4 +1,14 @@
+<script>
+  function toggleNavbar() {
+    const navbar = document.getElementById("mainNavbar");
+    const button = document.querySelector(".navbar-toggler");
 
+    navbar.classList.toggle("show");
+
+    const isOpen = navbar.classList.contains("show");
+    button.setAttribute("aria-expanded", isOpen);
+  }
+</script>
 
 </body>
 </html>
